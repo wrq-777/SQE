@@ -1,0 +1,204 @@
+// ──────────────────────────────────────────────
+// SQE Quality System — Database Schema
+// 供应商质量工程师 · 质量管理系统
+// ──────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ═══════════════════════════════════════════════
+// 枚举定义
+// ═══════════════════════════════════════════════
+
+/// 异常处理状态
+enum ExceptionStatus {
+  pending      @map("pending")
+  in_progress  @map("in_progress")
+  concession   @map("concession")
+  closed       @map("closed")
+}
+
+/// CP 判定状态 (V=合格 / O=让步 / R=拒收)
+enum CpStatus {
+  V  @map("V")
+  O  @map("O")
+  R  @map("R")
+}
+
+/// 审批决策 (单个审批步骤的决定)
+enum ApprovalDecision {
+  pending   @map("pending")
+  approved  @map("approved")
+  rejected  @map("rejected")
+}
+
+/// 审批请求整体状态
+enum ApprovalRequestStatus {
+  pending    @map("pending")
+  approved   @map("approved")
+  rejected   @map("rejected")
+}
+
+// ═══════════════════════════════════════════════
+// 0. 系统设置 (Key-Value)
+// ═══════════════════════════════════════════════
+model Setting {
+  id    Int    @id @default(autoincrement())
+  key   String @unique @db.VarChar(64)
+  value String         @db.Text
+
+  @@map("setting")
+}
+
+// ═══════════════════════════════════════════════
+// 1. 供应商 (Supplier)
+// ═══════════════════════════════════════════════
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  name      String                              @db.VarChar(128)
+  code      String   @unique                    @db.VarChar(64)
+  status    String                              @db.VarChar(32) @default("active")
+  createdAt DateTime @default(now())            @map("created_at")
+  updatedAt DateTime @updatedAt                 @map("updated_at")
+
+  exceptions QualityException[]
+  inspections ProcessInspection[]
+
+  @@map("supplier")
+}
+
+// ═══════════════════════════════════════════════
+// 2. 异常台账 (Quality Exception Ledger)
+// ═══════════════════════════════════════════════
+model QualityException {
+  id              Int             @id @default(autoincrement())
+  supplierId      Int             @map("supplier_id")
+  partName        String          @map("part_name")           @db.VarChar(128)
+  partCode        String          @map("part_code")           @db.VarChar(64)
+  status          ExceptionStatus @default(pending)
+  responsibleSqe  String?         @map("responsible_sqe")     @db.VarChar(64)
+  measureItem     String?         @map("measure_item")        @db.VarChar(256)
+  tolerance       String?                                     @db.VarChar(128)
+  fourPiecesRange Decimal?        @map("four_pieces_range")   @db.Decimal(10, 4)
+  fourPiecesAvg   Decimal?        @map("four_pieces_avg")     @db.Decimal(10, 4)
+
+  rootCause      String?          @map("root_cause")          @db.Text
+  solution       String?                                      @db.Text
+  lessonLearned  String?          @map("lesson_learned")      @db.Text
+  eightDReportPath String?        @map("eight_d_report_path") @db.VarChar(512)
+
+  createdAt      DateTime         @default(now())             @map("created_at")
+  updatedAt      DateTime         @updatedAt                  @map("updated_at")
+
+  supplier          Supplier           @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  approvalRequests  ApprovalRequest[]
+  notifications     Notification[]
+
+  @@map("quality_exception")
+}
+
+// ═══════════════════════════════════════════════
+// 3. 过程能力主表 (Process Inspection)
+// ═══════════════════════════════════════════════
+model ProcessInspection {
+  id              Int       @id @default(autoincrement())
+  supplierId      Int       @map("supplier_id")
+  partName        String    @map("part_name")          @db.VarChar(128)
+  inspectionDate  DateTime  @map("inspection_date")
+  projectPhase    String    @map("project_phase")      @db.VarChar(64)
+  greenRate       Decimal?  @map("green_rate")         @db.Decimal(5, 2)
+  redRate         Decimal?  @map("red_rate")           @db.Decimal(5, 2)
+  fileName        String?   @map("file_name")          @db.VarChar(256)
+  createdAt       DateTime  @default(now())            @map("created_at")
+  updatedAt       DateTime  @updatedAt                 @map("updated_at")
+
+  supplier        Supplier             @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  measurements    ProcessMeasurement[]
+
+  @@map("process_inspection")
+}
+
+// ═══════════════════════════════════════════════
+// 4. 测量明细子表 (Process Measurement Detail)
+// ═══════════════════════════════════════════════
+model ProcessMeasurement {
+  id              Int       @id @default(autoincrement())
+  inspectionId    Int       @map("inspection_id")
+  measurementCode String    @map("measurement_code") @db.VarChar(64)
+  targetValue     Decimal?  @map("target_value")      @db.Decimal(10, 4)
+  upperTol        Decimal?  @map("upper_tol")         @db.Decimal(10, 4)
+  lowerTol        Decimal?  @map("lower_tol")         @db.Decimal(10, 4)
+  value1          Decimal?                              @db.Decimal(10, 4)
+  value2          Decimal?                              @db.Decimal(10, 4)
+  value3          Decimal?                              @db.Decimal(10, 4)
+  value4          Decimal?                              @db.Decimal(10, 4)
+  rangeValue      Decimal?  @map("range_value")       @db.Decimal(10, 4)
+  avgValue        Decimal?  @map("avg_value")         @db.Decimal(10, 4)
+  icmD            Decimal?  @map("icm_d")             @db.Decimal(10, 4)
+  icmC            Decimal?  @map("icm_c")             @db.Decimal(10, 4)
+  icmG            Decimal?  @map("icm_g")             @db.Decimal(10, 4)
+  cpStatus        CpStatus? @map("cp_status")
+  iqvTotalG       Decimal?  @map("iqv_total_g")       @db.Decimal(10, 4)
+  createdAt       DateTime  @default(now())            @map("created_at")
+
+  inspection      ProcessInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@map("process_measurement")
+}
+
+// ═══════════════════════════════════════════════
+// 5. 审批请求主表 (Approval Request)
+// ═══════════════════════════════════════════════
+model ApprovalRequest {
+  id           Int                   @id @default(autoincrement())
+  exceptionId  Int                   @map("exception_id")
+  targetStatus String                @map("target_status")   @db.VarChar(32)
+  status       ApprovalRequestStatus @default(pending)
+  createdAt    DateTime              @default(now())            @map("created_at")
+  updatedAt    DateTime              @updatedAt                 @map("updated_at")
+
+  exception    QualityException      @relation(fields: [exceptionId], references: [id], onDelete: Cascade)
+  steps        ApprovalStep[]
+
+  @@map("approval_request")
+}
+
+// ═══════════════════════════════════════════════
+// 6. 审批步骤子表 (Approval Step)
+// ═══════════════════════════════════════════════
+model ApprovalStep {
+  id          Int               @id @default(autoincrement())
+  requestId   Int               @map("request_id")
+  role        String                               @db.VarChar(32)
+  approver    String?                              @db.VarChar(64)
+  decision    ApprovalDecision  @default(pending)
+  comment     String?                              @db.Text
+  decidedAt   DateTime?         @map("decided_at")
+  createdAt   DateTime          @default(now())    @map("created_at")
+
+  request     ApprovalRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("approval_step")
+}
+
+// ═══════════════════════════════════════════════
+// 7. 通知表 (Notification)
+// ═══════════════════════════════════════════════
+model Notification {
+  id          Int               @id @default(autoincrement())
+  exceptionId Int               @map("exception_id")
+  recipient   String                               @db.VarChar(32)
+  message     String                               @db.Text
+  read        Boolean           @default(false)
+  createdAt   DateTime          @default(now())    @map("created_at")
+
+  exception   QualityException  @relation(fields: [exceptionId], references: [id], onDelete: Cascade)
+
+  @@map("notification")
+}
